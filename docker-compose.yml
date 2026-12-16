@@ -1,0 +1,68 @@
+x-app: &app
+  image: synth-speech-dev:0.3
+  build: {context: ., dockerfile: docker/Dockerfile.dev}
+  user: "${CONTAINER_UID:-1000}:${CONTAINER_GID:-1000}"
+  # 앱은 --env-file /app/.env(또는 기본 .env)로 마운트된 파일에서 필요한 키만 읽는다. compose 의 ${…} 보간은 .env 를 따로 읽는다.
+  working_dir: /app
+  volumes:
+    - .:/app
+    - ${DATA_DIR:-./data}:/data        # storage_root·텍스트·ref_audio 가 같은 절대경로로 보이게
+
+services:
+  planner:
+    <<: *app
+    profiles: ["cpu"]
+    command: ["python", "-u", "-m", "workflows.planner", "--config", "/app/config.yaml", "--env-file", "/app/.env"]
+    environment:                         # 컨테이너 안 hostname 은 컨테이너 ID 라 workers.node 에 그대로 찍히면 모니터에 의미 없는 노드가 생긴다.
+      NODE_NAME: ${NODE_NAME:-}          # 호스트 이름을 넘긴다(비면 planner 가 경고 후 컨테이너 ID 사용). make planner 가 hostname -s 로 채운다
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 120s              # tick 중 배치 삽입을 마칠 시간(중단돼도 텍스트는 소실되지 않는다 — 커서는 배치와 같은 트랜잭션에서만 옮겨져 안 담긴 줄은 재시작 후 다시 읽힌다)
+
+  tools:
+    <<: *app
+    profiles: ["cpu"]
+    command: ["python", "-c", "print('docker compose run --rm tools python -m scripts.<name> …')"]
+
+  # 모니터링 웹 페이지(LLD §10). CPU 서버에서: make monitor  (= docker compose --profile monitor up -d --build monitor)
+  # DB 는 .env 의 DB_RO_* (SELECT 만 가진 읽기 전용 계정)로만 접속한다. 소스·.env 는 읽기 전용 마운트.
+  # 컨테이너 안 경로가 /app 이라 화자 선별 결과(refs.jsonl)에 적힌 /app/output/… 경로가 그대로 열린다.
+  monitor:
+    image: synth-speech-monitor:0.1
+    build: {context: ., dockerfile: docker/Dockerfile.monitor}
+    profiles: ["monitor"]
+    user: "${CONTAINER_UID:-1000}:${CONTAINER_GID:-1000}"
+    working_dir: /app
+    environment:                              # 비밀 아닌 값만. env_file 금지(MON-01) — DB 키는 --env-file /app/.env 로 앱이 파일에서 읽는다
+      MONITOR_REF_ROOTS: /app/output          # refs.jsonl 의 참조 음성을 읽어도 되는 폴더(콜론 구분). DB 의 참조 음성은 BLOB 이라 해당 없음
+    volumes:
+      - .:/app:ro
+      - ${DATA_DIR:-./data}:/data:ro        # monitoring.sources[].audio_root(합성 결과 FLAC) 재생용
+    ports: ["127.0.0.1:${MONITOR_PORT:-8080}:8080"]
+    command: ["python", "-u", "-m", "workflows.monitor_app", "--config", "/app/config.yaml", "--env-file", "/app/.env", "--port", "8080"]
+    restart: unless-stopped
+    init: true
+
+  mysql-dev:
+    image: mysql:8.0
+    profiles: ["dev"]
+    environment:
+      MYSQL_RANDOM_ROOT_PASSWORD: "yes"
+      MYSQL_USER: ${DB_USER:-synth_app}
+      MYSQL_PASSWORD: ${DB_PASSWORD:-}
+      MYSQL_DATABASE: ${DB_NAME:-synth_speech}
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci"]
+    ports: ["127.0.0.1:${DB_HOST_PORT:-3306}:3306"]
+    volumes:
+      - mysql-dev:/var/lib/mysql
+      - ./schema/synth_speech.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
+
+  mysql-test:                           # 단위·통합·E2E 전용(tmpfs). 보통은 src/tests/run_with_mysql.sh 가 일회성으로 띄운다
+    image: mysql:8.0
+    profiles: ["test"]
+    environment:
+      MYSQL_ROOT_PASSWORD: ${DB_TEST_PASSWORD:-}
+    tmpfs: ["/var/lib/mysql"]
+
+volumes:
+  mysql-dev: {}

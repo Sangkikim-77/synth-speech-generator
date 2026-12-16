@@ -1,0 +1,78 @@
+#!/usr/bin/env python3
+"""slurm/lib_gpu.sh 시험용 가짜 docker — 실제 컨테이너를 띄우지 않고 인자를 기록하며 상태를 흉내 낸다.
+
+환경변수: FAKE_STATE(상태 폴더), FAKE_LOG(JSON 줄 기록), FAKE_PROJECT(저장소 루트 — launch_env 를 호스트 파이썬으로 실행).
+  FAKE_DEAD_SERVER=<이름 접미 k>  그 서버는 기동 직후 죽은 것으로(inspect 실패) 흉내.
+  FAKE_PS_NAMES=<이름들, 줄바꿈 구분>  `docker ps` 가 보여 줄 컨테이너 이름(--filter name=<부분문자열> 로 거른다; graceful_stop.sh 시험용).
+  FAKE_WORKER_EXIT_FIRST=<이름>   그 작업자는 곧바로 종료(코드 FAKE_WORKER_EXIT_CODE)해 「먼저 끝난 작업자」를 흉내.
+"""
+import json
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+ST = Path(os.environ["FAKE_STATE"])
+args = sys.argv[1:]
+with open(os.environ["FAKE_LOG"], "a", encoding="utf-8") as f:
+    f.write(json.dumps(args, ensure_ascii=False) + "\n")
+
+
+def opt(name: str) -> str | None:
+    return args[args.index(name) + 1] if name in args else None
+
+
+def free_mib() -> int:
+    return int((ST / "free").read_text())
+
+
+cmd = args[0] if args else ""
+if cmd == "run":
+    if "lib.launch_env" in args:                       # config 해석 — 호스트 파이썬으로 실제 실행
+        i = args.index("lib.launch_env")
+        rest = [a.replace("/app/", os.environ["FAKE_PROJECT"] + "/", 1) if a.startswith("/app/") else a for a in args[i + 1:]]
+        env = {**os.environ, "PYTHONPATH": os.environ["FAKE_PROJECT"] + "/src"}
+        sys.exit(subprocess.run([sys.executable, "-m", "lib.launch_env", *rest], env=env).returncode)
+    if "mysqldump" in args:                            # db_dump.sh — 덤프 본문을 stdout 으로(FAKE_DUMP_OUT), 종료 코드 FAKE_DUMP_RC
+        sys.stdout.write(os.environ.get("FAKE_DUMP_OUT", "-- fake dump\n-- Dump completed on 2026-10-01  3:30:00\n"))
+        sys.exit(int(os.environ.get("FAKE_DUMP_RC", "0")))
+    name = opt("--name") or "x"
+    if "-d" in args[:3]:                               # 서버: 메모리를 잡은 것으로 흉내(순차 기동 검증용)
+        (ST / f"up-{name}").write_text("1")
+        if os.environ.get("FAKE_DEAD_SERVER") and name.endswith("-" + os.environ["FAKE_DEAD_SERVER"]):
+            (ST / f"dead-{name}").write_text("1")
+        (ST / "free").write_text(str(free_mib() - 18000))
+        print("fakeid")
+        sys.exit(0)
+    (ST / f"up-{name}").write_text("1")                # 작업자(포그라운드): TERM 마커가 생길 때까지 산다
+    if name == os.environ.get("FAKE_WORKER_EXIT_FIRST"):
+        sys.exit(int(os.environ.get("FAKE_WORKER_EXIT_CODE", "5")))
+    while not (ST / f"term-{name}").exists():
+        time.sleep(0.1)
+    sys.exit(0)
+if cmd == "ps":
+    names = [n for n in os.environ.get("FAKE_PS_NAMES", "").splitlines() if n]
+    for a in args:
+        if a.startswith("name="):
+            names = [n for n in names if a[len("name="):] in n]
+    if "-q" in args:
+        print("\n".join("id-" + n for n in names))
+    else:
+        print("\n".join(names))
+    sys.exit(0)
+if cmd == "kill":
+    (ST / f"term-{args[-1]}").write_text("1")
+    sys.exit(0)
+if cmd == "inspect":
+    n = args[-1]
+    sys.exit(0 if (ST / f"up-{n}").exists() and not (ST / f"dead-{n}").exists() else 1)
+if cmd == "exec":
+    n = args[1]
+    sys.exit(0 if (ST / f"up-{n}").exists() and not (ST / f"dead-{n}").exists() else 1)
+if cmd in ("stop", "rm"):
+    for n in args[1:]:
+        if not n.startswith("-"):
+            (ST / f"up-{n}").unlink(missing_ok=True)
+    sys.exit(0)
+sys.exit(0)           # logs 등 나머지는 아무것도 안 한다

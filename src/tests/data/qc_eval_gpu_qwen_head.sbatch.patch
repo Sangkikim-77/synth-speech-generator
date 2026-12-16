@@ -1,0 +1,11 @@
+--- a/slurm/qc_eval_gpu.sbatch
++++ b/slurm/qc_eval_gpu.sbatch
+@@ -183,2 +183,8 @@
+ RUN=(run --run-id "$RUN_ID" --asr-adapter "$ADAPTER" "${ASR_OPTS[@]}" --chunk-size "$CHUNK_SIZE" --store-asr-text "$STORE_ASR_TEXT" --storage-root "$SYNTH")
++if [ "${QWEN_HEAD:-0}" = 1 ]; then
++  RUN+=(--qwen-head)
++  [ -n "${QWEN_HEAD_SEC:-}" ] && RUN+=(--qwen-option "head_sec=$QWEN_HEAD_SEC")
++  [ -n "${QWEN_MAX_NEW_TOKENS:-}" ] && RUN+=(--qwen-option "max_new_tokens=$QWEN_MAX_NEW_TOKENS")
++  [ -n "${QWEN_BATCH_SIZE:-}" ] && RUN+=(--qwen-option "batch_size=$QWEN_BATCH_SIZE")
++fi
+ [ -n "${MAX_UTTS:-}" ] && RUN+=(--max-utts "$MAX_UTTS")

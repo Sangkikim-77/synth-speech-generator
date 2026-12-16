@@ -1,0 +1,16 @@
+# 모니터링 웹 페이지 이미지 (LLD §10-3). CPU 서버에서 돈다 — GPU 라이브러리·numpy 불필요.
+#   docker build -f docker/Dockerfile.monitor -t synth-speech-monitor:0.1 .
+# 베이스는 dev 이미지와 같은 digest 로 고정한다. 소스는 이미지에 굽지 않고 런타임 마운트(-v $PWD:/app:ro) —
+# 소스를 고치면 이미지를 다시 빌드하지 않고 컨테이너만 재시작하면 된다.
+FROM python:3.11-slim@sha256:9534e5a8e315485d4061ed659af0fd78a284c015f9b73661b41d6bab25604534
+
+# cryptography: MySQL 8 caching_sha2_password(비 TLS) 인증에 필요. PyYAML: config.yaml 읽기.
+RUN pip install --no-cache-dir flask==3.0.3 PyMySQL==1.1.1 cryptography==43.0.3 PyYAML==6.0.2
+
+ENV PYTHONPATH=/app/src \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    HOME=/tmp
+WORKDIR /app
+EXPOSE 8080
+CMD ["python", "-u", "-m", "workflows.monitor_app", "--config", "/app/config.yaml", "--env-file", "/app/.env"]

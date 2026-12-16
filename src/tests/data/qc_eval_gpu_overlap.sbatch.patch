@@ -1,0 +1,11 @@
+--- a/slurm/qc_eval_gpu.sbatch
++++ b/slurm/qc_eval_gpu.sbatch
+@@ -83,2 +83,4 @@
+ fi
++case "${QC_OVERLAP:-0}" in 0|1) ;; *) echo "QC_OVERLAP 는 0|1: ${QC_OVERLAP}"; exit 2 ;; esac
++echo "overlap=${QC_OVERLAP:-0}"
+ case "$RUN_CPUS" in ''|*[!0-9]*|0) echo "RUN_CPUS 는 1 이상의 정수: $RUN_CPUS"; exit 2 ;; esac
+@@ -187,2 +189,3 @@
+ CONTAINERS+=("qc_run_$JOB")   # 부모 셸에서 목록에 넣은 뒤 백그라운드로 — TERM 트랩(docker stop)·EXIT 트랩(docker rm -f)이 이 이름을 본다
++[ "${QC_OVERLAP:-0}" = 1 ] && RUN+=(--overlap)
+ base_docker "qc_run_$JOB" --gpus "\"device=${GPU_UUID}\"" --cpus="$RUN_CPUS" --memory=64g --shm-size=8g "$IMAGE" "${QC[@]}" "${RUN[@]}" > "$IDENT/run.json" &

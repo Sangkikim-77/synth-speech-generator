@@ -1,0 +1,24 @@
+#!/usr/bin/env python3
+"""slurm/lib_gpu.sh 시험용 가짜 nvidia-smi — 8장 노드(클러스터와 같이 장치가 격리되지 않아 8장이 다 보인다)."""
+import os
+import sys
+from pathlib import Path
+
+ST = Path(os.environ["FAKE_STATE"])
+args = sys.argv[1:]
+TOTAL = 81559
+uuids = [f"GPU-FAKE-{i}" for i in range(8)]
+q = next((a.split("=", 1)[1] for a in args if a.startswith("--query-gpu=")), "")
+sel = None
+if "-i" in args or "--id" in args:
+    k = args[args.index("-i") + 1] if "-i" in args else args[args.index("--id") + 1]
+    sel = uuids.index(k) if k in uuids else int(k)
+rows = []
+for i in range(8):
+    if sel is not None and i != sel:
+        continue
+    # 할당된 GPU(FAKE_GPU)만 서버가 잡는 메모리를 반영하고, 나머지는 남이 쓰는 중인 것처럼 40 GiB 사용
+    free = int((ST / "free").read_text()) if str(i) == os.environ.get("FAKE_GPU", "3") else TOTAL - 40000
+    vals = {"index": str(i), "uuid": uuids[i], "memory.free": str(free), "memory.used": str(TOTAL - free)}
+    rows.append(", ".join(vals[c] for c in q.split(",")))
+print("\n".join(rows))

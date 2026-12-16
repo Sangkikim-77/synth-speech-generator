@@ -1,0 +1,23 @@
+# 개발·단위테스트·가짜 백엔드 벤치 실행 이미지 (GPU 불필요).
+#   docker build -f docker/Dockerfile.dev -t synth-speech-dev:0.3 .
+# 소스는 이미지에 굽지 않고 런타임 마운트(-v $PWD:/app). 호스트에는 아무것도 설치하지 않는다.
+FROM python:3.11-slim@sha256:9534e5a8e315485d4061ed659af0fd78a284c015f9b73661b41d6bab25604534
+
+RUN apt-get update && apt-get install -y --no-install-recommends git && rm -rf /var/lib/apt/lists/*
+
+COPY requirements-dev.txt /tmp/requirements-dev.txt
+RUN pip install --no-cache-dir -r /tmp/requirements-dev.txt && rm /tmp/requirements-dev.txt
+
+# node: 화면 JS 시험의 2단계(node src/tests/js_smoke/harness.js — node 내장 fs 만 쓴다, npm 패키지 불필요).
+# 공식 node 이미지(digest 고정, debian glibc 빌드 — alpine(musl) 바이너리는 이 베이스에서 못 돈다)에서 실행 파일 하나만 가져온다.
+# npm·npx·corepack 은 가져오지 않는다. 필요한 공유 라이브러리(libstdc++·libgcc_s·libc)는 베이스에 이미 있다 — 아래 RUN 이 확인한다.
+# pip 층 뒤에 두어 0.1 과 같은 파이썬 층(빌드 캐시)을 그대로 쓴다.
+# 0.2 는 node:24-slim@sha256:d6aa754f…(v24.21.0)였다.
+COPY --from=node:24.22.1-slim@sha256:55fb5f5a527ea2c5c4a95f963e48ef90aa38c7b346054fdc8ee9957a2b55d205 /usr/local/bin/node /usr/local/bin/node
+RUN node --version
+
+ENV PYTHONPATH=/app/src \
+    PYTHONDONTWRITEBYTECODE=1 \
+    HOME=/tmp
+WORKDIR /app
+CMD ["python", "-m", "pytest", "src/tests", "-q"]

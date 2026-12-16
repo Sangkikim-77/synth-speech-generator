@@ -1,0 +1,137 @@
+# 화자 선별(R8) 기본 설정 — 가역 파라미터. 실행 시 --config <override.yaml> 로 부분 덮어쓰기.
+# 값의 근거·분포는 run 산출물 selection_report.md 에 남는다. (LLD §16-3)
+run:
+  batch: "example"       # 배치 이름 — refs.jsonl.batch
+  target_speakers: 5000
+  reserves_per_speaker: 2
+  out_root: "output/speaker_refs"
+  workers: 8                         # 오디오 단계 프로세스 수(sbatch 에서 --cpus-per-task 로 덮어쓴다)
+  part_size: 400                     # 오디오 단계 체크포인트 단위(클립 수)
+  seed: 20260930
+  id_prefix: "spk"                   # 전역 ref_speaker_id = {id_prefix}{6자리 일련번호}, 기존 셋 최대값 다음부터
+
+provider:
+  name: "crawl_db"
+  crawl_db:
+    env_prefix: "DB_"                # DB_HOST/PORT/USER/PASSWORD/NAME 을 환경변수에서 읽는다(docker --env-file)
+    chunk_ids: 1000000               # segment_id 범위 청크(읽기 부하 분산)
+    sleep_sec: 0.2
+    id_range: null                   # 스모크용 [lo, hi) segment_id 범위만 읽는다(null = 전체)
+    language: "ko"
+    duration_sec: [5.0, 12.0]
+    max_cer: 0.10
+    require_complete: false          # true 면 완결 문장만. false 면 완결 문장 우선 순위만
+    candidates_per_speaker: 8        # 오디오 분석할 전사 통과 클립 수(화자당, 순위 상위)
+    anchors_per_speaker: 6           # 화자 중심 추정용 추가 클립(1차 필터만 통과, 임베딩만) — 서로 다른 회차 우선
+    raw_root: "/data/crawled_speech/raw_source"   # 원본 에피소드(읽기 전용) — 앞뒤 문맥 읽기. null 이면 끔
+    context_max_ext_sec: 0.5         # 원본에서 앞뒤로 늘려 읽을 최대 길이
+    context_guard_sec: 0.05          # 이웃 세그먼트(화자 무관)와 이만큼은 떨어진다
+    fillers: ["음", "음음", "으음", "흐음", "어", "어어", "으", "흠", "아", "아아", "에", "엄", "험", "허", "응", "흐"]
+    allowed_punct: " .,?!"
+  # name: "minio_tar" — 세그먼트 오디오가 MinIO 에 에피소드 tar 로만 있을 때(LLD §16-7). 후보 선정은 위 crawl_db
+  # 설정을 그대로 쓰고(raw_root 는 무시 — 원본 문맥 없음), 필요한 세그먼트만 tar 에서 꺼내 run/work/clips/ 에 둔다.
+  minio_tar:
+    remote: "example-store"                # rclone 원격 이름(자격증명은 rclone 설정 파일에만 — 여기 두지 않는다)
+    bucket: "example-audio"         # 읽기 전용. 하위 명령은 lsjson·lsf·copyto(원격→로컬)만 부른다
+    rclone_bin: "rclone"             # 실행 파일(PATH 이름 또는 절대경로). 없으면 RcloneUnavailable(추측 안 함)
+    rclone_config: null              # rclone --config 경로. null = rclone 기본(RCLONE_CONFIG·~/.config/rclone/rclone.conf)
+    local_root: "/data/crawled_speech/"   # segments.audio_path 에서 이 앞부분을 떼면 버킷 안 경로
+    segment_id_min: null             # 이 segment_id 부터(이전 run 이 본 최대 + 1). null = 전 범위. 상한 = 조회 시 MAX
+    concurrency: 8                   # tar 동시 받기(상한 10 — 넘기려면 allow_over_10, 어떤 경우도 20 이하)
+    allow_over_10: false
+    tmp_dir: null                    # 받은 tar 임시 위치. null = 노드 로컬 임시 디렉터리(공유 FS 아님)
+    tmp_max_gb: 20                   # 임시 디렉터리에 동시에 있을 수 있는 tar 합계 상한(받기 전에 예약)
+    tmp_min_free_gb: 50              # 받기 전 임시 디스크 여유가 tar 크기 + 이 값보다 작으면 그 tar 는 실패
+    clip_store_max_gb: 100           # run/work/clips/ (꺼낸 세그먼트) 상한 — 넘으면 새 tar 를 시작하지 않고 멈춘다
+    timeout_sec_min: 300             # copyto 시간 상한 = max(이 값, 크기 / min_mb_per_sec)
+    min_mb_per_sec: 2.0
+    retries: 2                       # tar 하나 재시도(rclone 자체 재시도와 별개)
+    retry_backoff_sec: 5.0
+    max_failed_tars: 0               # 실패 tar 가 이보다 많으면 scan 실패(체크포인트 남김 → 재실행 시 이어서)
+    pilot:                           # max_tars 가 null 이 아니면 파일럿 — 라벨 표본만
+      max_tars: null                 # 표본 라벨들이 필요로 하는 tar 합집합 상한
+      labels: null                   # 라벨 수 상한(null = tar 상한까지)
+      pick: "hash"                   # hash(해시 순서 — 라벨 무작위에 가깝다) | few_tars(새 tar 가 적은 라벨부터 — 치우침)
+      channels: "all"                # all | new(known_from 에 없던 채널) | known
+      known_from: []                 # 이전 run 디렉터리 — 채널 구분·보고용
+
+models:
+  silero_vad: "/opt/models/silero/silero_vad.onnx"
+  dnsmos: "/opt/models/dnsmos/sig_bak_ovr.onnx"
+  dnsmos_max_hops: 2
+  embed_primary: "/models/hub/models--Wespeaker--wespeaker-voxceleb-campplus-LM"     # 전 후보(빠름)
+  embed_verify: "/models/hub/models--Wespeaker--wespeaker-voxceleb-resnet293-LM"     # 풀 화자(정밀)
+  gender: "/opt/models/gender/model.safetensors"
+
+audio:
+  out_sample_rate: null              # null = 원본 유지(크롤 원본 24 kHz = Qwen3-TTS 출력 24 kHz, 실측)
+  pad_sec: 0.15
+  fade_ms: 10
+  vad_thr: 0.5
+  vad_min_gap_sec: 0.10
+  vad_min_seg_sec: 0.05
+  burst_max_sec: 0.6                 # 앞/뒤 떨어진 짧은 소리 = 간투사·숨 후보
+  burst_gap_sec: 0.25
+  head_window_sec: 0.5
+  edge_mode: "prof"
+  edge_prof_rel_db: -20.0            # prof 모드 조용함 임계(p90 대비 dB) — 1차 격자의 가장 느슨한 칸
+  # 1차: edge_mode "floor"(Tq = min(max(p90 − 40, 잡음바닥 + 6), p90 − 20)) · strict(p90 − 40). 아래 4개는 분석 단계 값
+  edge_quiet_rel_p90: 40.0
+  edge_quiet_over_floor: 6.0
+  edge_floor_pct: 2.0                # 잡음바닥 = 프레임 dB 의 이 분위(늘린 구간 포함)
+  edge_quiet_min_rel_p90: 20.0       # Tq 는 p90 − 20 dB 보다 높아지지 않는다
+  min_edge_quiet_sec: 0.05
+  max_pre_gap_sec: 0.30              # 에너지 시작이 VAD 발화 시작보다 이만큼 앞서면 발화 전 소리(숨·간투사)
+  max_post_gap_sec: 0.50             # 에너지 끝이 VAD 발화 끝보다 이만큼 늦으면 발화 뒤 소리
+  context_search_sec: 0.10           # 원본-세그먼트 정렬 탐색 폭
+  context_min_corr: 0.95             # 정렬 상관이 이보다 낮으면 문맥 없이(세그먼트만) 분석
+  trimmed_duration_sec: [4.5, 12.5]
+  max_internal_gap_sec: 1.0
+  min_speech_ratio: 0.70
+  clip_level: 0.999
+  max_clip_ratio: 0.0005
+  max_peak_run_ratio: 0.002
+  lufs_range: [-38.0, -12.0]
+  syl_per_sec: [4.0, 8.5]            # 한국어 낭독·대화 정상 범위(추정) — 분포 보고
+  min_dnsmos_ovrl: 2.7                # 하한(바닥)만 — 순위는 점수로. 스모크 분포 p50 3.09
+  min_dnsmos_sig: 3.1
+  min_dnsmos_bak: 3.3
+
+purity:
+  min_clips: 3                       # 화자 중심 추정에 필요한 최소 임베딩 수(후보+앵커)
+  min_clip_cos: 0.50                 # 클립 ↔ 화자 중심(자기 제외) 코사인 하한(primary 모델)
+  min_speaker_median_cos: 0.40       # 화자 ID 전체 일관성(화자분리 합쳐짐 탐지). ref 는 클립 순도로 따로 보장
+  split_mixed: true
+  mix_min_frac: 0.2                  # 혼합ID 2-means: 소수 군집 최소 비율
+  mix_max_between_cos: 0.55          # 두 군집 중심 코사인이 이보다 낮으면 다른 사람(CAM++ 다른 채널 클립 쌍 p50 0.25, 같은 ID p50 0.77)
+
+gender:
+  p_hi: 0.80                         # p_female ≥ → F(추정), ≤ 1-p_hi → M(추정), 사이 = U
+  stratify: false
+  target_female_ratio: 0.5           # 누적 셋(기존 + 이번) 기준 목표 여성 비율
+  allow_unknown: false
+  fill_with_other_gender: true       # 한쪽이 부족하면 다른 쪽으로 채울지(부족 수는 보고)
+  f0_male_max: 155.0                 # 보조 지표(보고용)
+  f0_female_min: 175.0
+
+dedup:
+  rule: "fused"                      # fused(점수 융합, 기본) | union(둘 중 하나라도)
+  fused_weights: [0.5, 0.5]          # (primary, verify)
+  thr_fused: 0.74                    # 전체 run 풀 전 쌍: 다른 채널 쌍의 융합 점수는 0.74 까지 지수 감소(다른 사람),
+                                     # 0.74~0.90 은 평탄(같은 사람 중복) — 그 경계. 쌍 청취 판정으로 보정
+  thr_primary: 0.70                  # union 규칙에서만 사용
+  thr_verify: 0.62                   # union 규칙에서만 사용
+  near_margin: 0.10
+  listen_pairs: 100
+  max_verify_iter: 10
+  human_judgements: []               # [{judgements: pair_judgements.json, refs: 그 run 의 refs.jsonl}] — 사람 판정 우선
+  merged_listen_pairs: 100           # 합쳐진 쌍 판정 페이지(listen/pairs_merged.html)
+  merged_listen_range: [0.74, 0.85]
+
+phone:
+  hi_minus_mid_thr: -30.0            # phone_like = hi_minus_mid_db < 이 값(사람 청취 12명 보정). 기록만
+
+select:
+  group_cap: 40                      # 그룹(크롤=채널)당 최대 화자 수
+  weights: {ovrl: 1.0, sig: 0.3, cer: -3.0, purity: 1.0, complete: 0.1}
+  listen_page_size: 50

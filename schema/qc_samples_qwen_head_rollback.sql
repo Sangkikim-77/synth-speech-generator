@@ -1,0 +1,9 @@
+ALTER TABLE qc_samples
+  DROP COLUMN qwen_head_text,
+  DROP COLUMN qwen_head_status,
+  DROP COLUMN qwen_trunc,
+  DROP COLUMN qwen_lead_extra_syl,
+  DROP COLUMN qwen_leak_sim,
+  DROP COLUMN qwen_leak_chance,
+  DROP COLUMN qwen_dup,
+  DROP COLUMN qwen_leak_flag;

@@ -1,0 +1,23 @@
+# GPU 벤치 이미지 — ① qwen_tts 백엔드(프로세스 내 모델) + ③ sglang_omni 클라이언트.
+#   docker build -f docker/Dockerfile.bench -t synth-speech-bench:0.1 .
+#
+# qwen-tts 0.1.1 은 transformers==4.57.3 을 고정한다 — SGLang-Omni 이미지(transformers 5.12)에 얹으면
+# ⚠ 미확인: 이 이미지는 아직 빌드·실행해 보지 않았다(1차 슬라이스 — 실 GPU 스모크에서 확인).
+# 모델·소스는 굽지 않고 런타임 마운트: -v <repo>:/app -v /data/models/hf_cache:/hf:ro
+FROM pytorch/pytorch:2.8.0-cuda12.8-cudnn9-runtime@sha256:417bd75df6365104c283ea4c1651fb3530d9eb5a4c2fafa51943cff2a94e6385
+
+RUN apt-get update && apt-get install -y --no-install-recommends sox libsndfile1 \
+    && rm -rf /var/lib/apt/lists/*
+COPY requirements-bench.txt /tmp/requirements-bench.txt
+RUN pip install --no-cache-dir -r /tmp/requirements-bench.txt && rm /tmp/requirements-bench.txt
+
+# HF 는 오프라인 캐시만 쓴다(선행 자산 Dockerfile 과 같은 이유 — 캐시에 없으면 즉시 실패).
+ENV HF_HUB_OFFLINE=1 \
+    TRANSFORMERS_OFFLINE=1 \
+    HF_HUB_DISABLE_TELEMETRY=1 \
+    HF_HOME=/hf \
+    PYTHONPATH=/app/src \
+    PYTHONDONTWRITEBYTECODE=1
+WORKDIR /app
+ENTRYPOINT []
+CMD ["python", "-m", "scripts.bench_tts_throughput", "--help"]

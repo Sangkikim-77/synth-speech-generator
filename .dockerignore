@@ -1,0 +1,16 @@
+.git
+.env*
+data
+output
+.venv
+**/__pycache__
+**/*.key
+**/*.pem
+**/.env
+**/.env.*
+**/*.wav
+**/*.flac
+**/*.jsonl
+**/*.safetensors
+**/*.dump
+**/*.sql.gz

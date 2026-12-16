@@ -1,0 +1,40 @@
+# 실행 산출물과 임시 파일
+output/
+src/temp/
+
+# 비밀 — DB 접속 정보 등 (.env.example 만 커밋)
+.env
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.coverage
+
+.env.*
+!/.env.example
+/data/
+*.pem
+*.key
+*.sql.gz
+*.log
+.ruff_cache/
+
+*.wav
+*.flac
+*.mp3
+*.tar
+*.tar.gz
+*.safetensors
+*.ckpt
+*.onnx
+*.pt
+*.pkl
+*.jsonl
+*.parquet
+*.arrow
+*.dump
+*.env
+*.env.local
+slurm-*.out

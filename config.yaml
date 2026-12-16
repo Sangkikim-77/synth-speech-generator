@@ -1,0 +1,137 @@
+config_version: "2026-11-03.1"
+project:
+  target_hours: 100
+  start_date: null
+  deadline: null
+infra:
+  infra_id: "local-gpu"
+  storage_root: "/data/synth_speech"
+  audio_subdir: "audio"
+db:
+  env_prefix: "DB_"
+  pool_size: 4
+  retry_max_sec: 120
+tts:
+  tts_model: "qwen3-tts-12hz-{model_size}-base"
+  adapter: "lib.tts.sglang_omni.SglangOmniAdapter"
+  backend_options:
+    sglang_omni:
+      commit: "072753f80709d81f3af4f1a77a1c048a81fbe4bd"
+      image: "hongccc/sglang-omni@sha256:ebe4239e29a764ee3a2806385c061c5fd438a26f01458e503d3822dcba5790df"
+      base_url: "http://127.0.0.1:8000"
+      model_id: "Qwen/Qwen3-TTS-12Hz-{model_size}-Base"
+      ref_audio_transport: "base64"
+      request_timeout_sec: 900
+      servers_per_gpu: 2
+      concurrency: 64
+      max_running_requests: 64
+      max_queued_requests: 64
+      cuda_graph_max_bs: 64
+      server_static_gb: 8.0
+      launch_overhead_gb: 5.0
+      peak_extra_gb: 23.0
+      gpu_peak_budget_gb: 70.0
+      send_seed: false
+      retry_max: 5
+      retry_backoff_sec: 1.0
+    fake:
+      rate: 6.0
+      delay_sec_per_call: 0.02
+      delay_sec_per_utt: 0.01
+  model_size: "1.7B"
+  model_path: "/data/models/hf_cache/hub/models--Qwen--Qwen3-TTS-12Hz-{model_size}-Base"
+  language: "Korean"
+  dtype: "bfloat16"
+  attn_implementation: "sdpa"
+  prompt_mode: "icl"
+  generation_kwargs: {temperature: 0.9, top_k: 50, top_p: 1.0, repetition_penalty: 1.05}
+  codec_frame_rate_hz: 12.5
+  token_cap_stretch: 2.0
+  token_cap_min_sec: 3.0
+  prompt_cache_dir: null
+  sample_rate: 24000
+  global_seed: 20260930
+planner:
+  target_hours_per_speaker: 100.0
+  length_bins:
+    - {id: 0, lo_sec: 0.0,  hi_sec: 2.0}
+    - {id: 1, lo_sec: 2.0,  hi_sec: 5.0}
+    - {id: 2, lo_sec: 5.0,  hi_sec: 10.0}
+    - {id: 3, lo_sec: 10.0, hi_sec: 15.0}
+    - {id: 4, lo_sec: 15.0, hi_sec: 20.0}
+  speaking_rate_syl_per_sec: 6.0
+  other_char_weight: 0.5
+  batch_target_audio_sec: 400
+  min_batch_audio_sec: 60
+  pending_buffer_batches: 2000
+  tick_sec: 30
+  reclaim_after_sec: 900
+  max_attempts: 3
+  max_est_sec: 300
+  pron_punct: periods_qe
+  accept_max_per_tick: 50
+  auto_retry:
+    kinds: [truncated_audio]
+    delay_sec: 60
+    max_per_tick: 200
+synth_worker:
+  sub_batch_size: 16
+  inflight_batches: 1
+  poll_interval_sec: 5
+  heartbeat_interval_sec: 30
+  grace_budget_sec: 180
+  oom_min_sub_batch: 1
+  audio_reject:
+    silent_peak_dbfs: -35.0
+    min_duration_sec: 0.5
+    min_est_ratio: 0.5
+    runaway_trail_ms: 1500
+    max_repeats: 3
+qc_worker:
+  qc_version: 1
+  asr_adapter: null
+  speaker_adapter: null
+  store_asr_text: true
+  sub_batch_size: 32
+thresholds:
+  provisional:
+    version: 1
+    syl_per_sec: [3.0, 9.0]
+    reject_token_limit: true
+    max_lead_silence_ms: 1000
+    max_trail_silence_ms: 1500
+    max_mid_sil_ratio: 0.30
+    max_mid_sil_ms: 1500
+    max_clip_ratio: 0.001
+    max_cer: 0.10
+    min_spk_sim: 0.60
+audio:
+  silence_threshold_dbfs: -50.0
+  frame_ms: 10
+  clip_level: 0.999
+  mid_silence_min_ms: 150
+postprocess:
+  lead_trim:
+    enabled: true
+    trigger_ms: null
+    keep_ms: 300
+threads:
+  omp_num_threads: 2
+monitoring:
+  port: 8080
+  cache_refresh_sec: 60
+  stall_after_sec: 600
+  dead_after_sec: 180
+  sources:
+    - name: "onprem"
+      env_prefix: "DB_RO_"
+      infra_ids: ["local-gpu"]
+      audio_root: "/data/synth_speech"
+slurm:
+  partition: "gpu"
+  nodelist: null
+  time_limit: "2-00:00:00"
+  signal_grace_sec: 300
+  procs_per_server: 1
+  min_runtime_sec: 600
+  stop_marker_dir: "/data/synth_speech/_control/stop"

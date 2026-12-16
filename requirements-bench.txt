@@ -1,0 +1,8 @@
+# GPU 벤치 이미지(docker/Dockerfile.bench) 전용. 베이스 torch 2.8.0 에 맞춘다.
+qwen-tts==0.1.1
+torchaudio==2.8.0
+numpy<2.3
+soundfile==0.12.1
+pyloudnorm==0.1.1
+PyYAML==6.0.2
+requests==2.32.3

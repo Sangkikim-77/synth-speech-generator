@@ -1,0 +1,23 @@
+[project]
+name = "synth-speech-generator"
+version = "0.1.0"
+description = "Qwen3-TTS 기반 audio-text pair 합성 데이터 생성 파이프라인"
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["src/tests"]
+addopts = "-p no:cacheprovider"
+
+[tool.coverage.run]
+source = ["src"]
+omit = ["src/tests/*", "src/temp/*"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+extend-exclude = ["src/temp"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+ignore = ["E501"]
